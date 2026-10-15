@@ -1,0 +1,9 @@
+# FitDiscipline API — rewrite URL rapi ke index.php (Laragon Apache).
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /fitdiscipline-api/
+  # File/direktori nyata (mis. api/health.php) tetap disajikan langsung.
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^api/.*$ index.php [L,QSA]
+</IfModule>

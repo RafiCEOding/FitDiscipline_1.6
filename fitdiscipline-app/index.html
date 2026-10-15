@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0D9488" />
+    <meta name="description" content="FitDiscipline - kedisiplinan olahraga dengan AI pose detection on-device" />
+
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+
+    <link rel="stylesheet" href="./src/ui/theme/tokens.css" />
+    <title>FitDiscipline</title>
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="app-header">
+        <h1 class="app-title">FitDiscipline</h1>
+      </header>
+      <main id="screen-root" class="screen-root"></main>
+      <nav id="bottom-nav" class="bottom-nav" aria-label="Navigasi utama">
+        <button type="button" class="nav-item" data-route="home" aria-current="page">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h5v-6h4v6h5V9.5"/></svg>
+          <span>Home</span>
+        </button>
+        <button type="button" class="nav-item" data-route="schedule">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 9h18"/></svg>
+          <span>Jadwal</span>
+        </button>
+        <button type="button" class="nav-item" data-route="history">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5M12 7v5l3 3"/></svg>
+          <span>Riwayat</span>
+        </button>
+        <button type="button" class="nav-item" data-route="stats">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+          <span>Statistik</span>
+        </button>
+      </nav>
+    </div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
