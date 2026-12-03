@@ -2,12 +2,24 @@ import { DrawingUtils, PoseLandmarker } from '@mediapipe/tasks-vision';
 import { PoseLandmarkerHelper } from '../../ai/pose-landmarker-helper';
 import type { WorkerResult } from '../../workers/pose-worker';
 import { RepState } from '../../ai/rep-counter-engine';
-import { resolvePoseConfig } from '../../domain/model/pose-config';
-import { PoseType, isPoseType } from '../../domain/model/pose-type';
+import { HoldClock } from '../../ai/hold-clock';
+import { FormScoreTracker } from '../../ai/form-score';
+import type { PoseView } from '../../domain/model/pose-config';
+import {
+  cameraTipText,
+  getExercise,
+  isExerciseId,
+  resolveExerciseConfig,
+  type ExerciseId,
+} from '../../domain/model/exercise-registry';
 import { seedExercises } from '../../data/local/db';
 import { WorkoutRepository } from '../../data/repository';
+import { isNewRepRecord } from '../../data/stats';
 import {
   getAudioState,
+  getVolume,
+  isMuted,
+  playFormWarningSound,
   playRepSound,
   playSetCompleteSound,
   playWorkoutDoneSound,
@@ -22,13 +34,15 @@ import type { Exercise } from '../../domain/model';
  * createImageBitmap -> pose-worker (MediaPipe + RepCounterEngine) ->
  * RESULT -> overlay canvas + counter + bunyi (SUARA saja, tanpa getar).
  *
- * Kamera default: belakang ('environment') karena push-up/sit-up butuh
- * SIDE-VIEW (HP diletakkan di samping tubuh). Ada tombol ganti kamera.
+ * Kamera default: belakang ('environment') karena Push-Up/Sit-Up/Squat/Plank
+ * butuh SIDE-VIEW (HP diletakkan di samping tubuh). Ada tombol ganti kamera.
  * Preview kamera depan di-mirror agar terasa seperti cermin.
  */
 
 export interface WorkoutScreenOptions {
   exerciseId: string;
+  /** Posisi kamera untuk Push-Up ('SIDE' default, 'FRONT' tampak depan). */
+  view?: PoseView;
   onExit: () => void;
 }
 
@@ -96,10 +110,12 @@ function escapeHtml(value: string): string {
 export class WorkoutScreen {
   private root: HTMLElement;
   private exercise: Exercise | null = null;
+  private exerciseId: ExerciseId | null = null;
   private stream: MediaStream | null = null;
   private helper: PoseLandmarkerHelper | null = null;
   private drawingUtils: DrawingUtils | null = null;
   private facing: CamFacing = 'environment';
+  private readonly view: PoseView;
   private running = false;
   private paused = false;
   private destroyed = false;
@@ -110,6 +126,11 @@ export class WorkoutScreen {
   private setRep = 0;
   private totalRep = 0;
   private lastState: RepState = RepState.IDLE;
+  private isDuration = false;
+  private holdClock: HoldClock | null = null;
+  private formValid = false;
+  private lastResultAt = 0;
+  private formScore = new FormScoreTracker();
 
   private video: HTMLVideoElement | null = null;
   private canvas: HTMLCanvasElement | null = null;
@@ -122,16 +143,26 @@ export class WorkoutScreen {
     this.root = document.createElement('div');
     this.root.className = 'workout';
     container.appendChild(this.root);
+    this.view = this.options.view ?? 'SIDE';
   }
 
   async start(): Promise<void> {
     const exercises = await seedExercises();
     const found = exercises.find((e) => e.id === this.options.exerciseId) ?? null;
-    if (!found || !isPoseType(found.poseType)) {
-      this.renderError('Olahraga tidak dikenal. Kembali dan pilih Push-Up / Sit-Up.');
+    if (!found || !isExerciseId(found.id)) {
+      this.renderError('Olahraga tidak dikenal. Kembali dan pilih olahraga yang tersedia.');
       return;
     }
     this.exercise = found;
+    this.exerciseId = found.id;
+    const def = getExercise(found.id);
+    this.isDuration = def?.countType === 'duration';
+    this.holdClock = this.isDuration ? new HoldClock(found.targetReps) : null;
+    // Varian FRONT (saat ini Push-Up): HP menghadap pengguna -> kamera depan
+    // secara default. Pengguna tetap bisa ganti ke kamera belakang.
+    if (resolveExerciseConfig(found.id, this.view).view === 'FRONT') {
+      this.facing = 'user';
+    }
     this.renderShell();
     this.setStatus('membuka kamera...');
 
@@ -153,21 +184,30 @@ export class WorkoutScreen {
         },
       });
       await this.helper.init();
-      this.setStatus('model AI OK — mengaktifkan penghitung Push-Up/Sit-Up...');
-      await this.helper.setExercise(this.exercise.poseType as PoseType);
+      this.setStatus(`model AI OK — mengaktifkan penghitung ${def?.name ?? 'olahraga'}...`);
+      await this.helper.setExercise(found.id, this.view);
     } catch (err) {
       this.showFatal(`Model AI gagal dimuat: ${err instanceof Error ? err.message : String(err)}`);
       return;
     }
-    this.setStatus('AI siap — tunjukkan seluruh tubuh ke kamera.');
+    this.setStatus(
+      this.isDuration
+        ? 'AI siap — masuk posisi dan tahan dengan form lurus.'
+        : 'AI siap — tunjukkan seluruh tubuh ke kamera.',
+    );
 
     this.running = true;
     this.startedAt = Date.now();
+    this.formScore.reset();
     this.timerId = window.setInterval(() => {
-      if (!this.paused) {
-        this.elapsedSeconds = Math.floor((Date.now() - this.startedAt) / 1000);
-        this.updateHud();
+      if (this.paused) return;
+      this.elapsedSeconds = Math.floor((Date.now() - this.startedAt) / 1000);
+      // Olahraga durasi: detik hanya maju saat frame terakhir masih valid
+      // (mencegah timer jalan terus saat kamera/AI berhenti memberi hasil).
+      if (this.isDuration && this.running && this.formValid && Date.now() - this.lastResultAt < 1500) {
+        this.advanceHoldSecond();
       }
+      this.updateHud();
     }, 1000);
 
     this.loop();
@@ -259,21 +299,34 @@ export class WorkoutScreen {
   /* ------------------------------ render ------------------------------ */
 
   private renderShell(): void {
-    const name = escapeHtml(this.exercise?.name ?? '');
+    const def = this.exerciseId ? getExercise(this.exerciseId) : undefined;
+    const name = escapeHtml(this.exercise?.name ?? def?.name ?? '');
+    const isFront = this.exerciseId
+      ? resolveExerciseConfig(this.exerciseId, this.view).view === 'FRONT'
+      : false;
+    const viewLabel = isFront ? ' · Posisi Depan' : '';
+    const placement = this.exerciseId ? cameraTipText(this.exerciseId, this.view) : '';
+    const formTip = def?.formTips ?? '';
+    const targetSets = this.exercise?.targetSets ?? 3;
+    const targetValue = this.exercise?.targetReps ?? 0;
+    const initialProgress = this.isDuration
+      ? `Set 1/${targetSets} · Tahan 0/${targetValue} detik`
+      : `Set 1/${targetSets} · Rep 0/${targetValue}`;
     this.root.innerHTML = `
       <section class="card">
-        <h2 class="card__title">${name}</h2>
-        <p class="card__subtitle">Letakkan HP di samping tubuh agar seluruh badan terlihat.</p>
+        <h2 class="card__title">${name}${viewLabel}</h2>
+        <p class="card__subtitle">${escapeHtml(placement)}</p>
+        ${formTip ? `<p class="card__subtitle" style="margin-top:6px;">${escapeHtml(formTip)}</p>` : ''}
       </section>
       <div class="workout-stage">
         <video class="workout-stage__video" playsinline muted></video>
         <canvas class="workout-stage__canvas"></canvas>
         <div class="rep-counter" id="ws-count">0</div>
-        <div class="state-badge" id="ws-state">SIAP</div>
+        <div class="state-badge" id="ws-state">${this.isDuration ? 'MENUNGGU FORM' : 'SIAP'}</div>
       </div>
       <section class="card">
         <div class="ws-hud" role="status" aria-label="Progres latihan">
-          <span class="chip chip--accent" id="ws-progress">Set 1/3 · Rep 0/10</span>
+          <span class="chip chip--accent" id="ws-progress">${initialProgress}</span>
           <span class="chip">⏱ <span id="ws-timer">00:00</span></span>
           <span class="chip">∠ <span id="ws-angle">-</span></span>
           <span class="chip"><span id="ws-audio">…</span></span>
@@ -393,6 +446,29 @@ export class WorkoutScreen {
 
     this.drawOverlay(result);
     this.lastState = result.state;
+    this.lastResultAt = Date.now();
+    this.formScore.record(
+      this.isDuration
+        ? result.formValid === true
+        : result.formValid ?? (result.lastAngleDeg !== null),
+    );
+
+    if (this.isDuration) {
+      const wasValid = this.formValid;
+      this.formValid = result.formValid === true;
+      if (wasValid && !this.formValid) {
+        playFormWarningSound();
+        this.setStatus('Form rusak — timer berhenti. Luruskan bahu–pinggul–pergelangan kaki.');
+      } else if (!wasValid && this.formValid) {
+        this.setStatus(
+          this.setRep > 0 ? 'Form baik — timer berjalan lagi.' : 'Form baik — timer berjalan.',
+        );
+      }
+      const countEl = this.root.querySelector<HTMLElement>('#ws-count');
+      if (countEl) countEl.textContent = `${this.setRep}`;
+      this.updateHud(result.lastAngleDeg);
+      return;
+    }
 
     const countEl = this.root.querySelector<HTMLElement>('#ws-count');
     // Angka besar = progres set berjalan (target mis. 10); total ada di baris progres.
@@ -420,6 +496,22 @@ export class WorkoutScreen {
     this.updateHud(result.lastAngleDeg);
   }
 
+  /** Satu detik hold valid (dipanggil interval 1 detik). */
+  private advanceHoldSecond(): void {
+    if (!this.holdClock) return;
+    const reached = this.holdClock.tick(true);
+    this.setRep = this.holdClock.currentSeconds;
+    this.totalRep += 1;
+    const countEl = this.root.querySelector<HTMLElement>('#ws-count');
+    if (countEl) countEl.textContent = `${this.setRep}`;
+    if (reached) {
+      playSetCompleteSound();
+      // Hentikan hitungan sampai frame valid berikutnya (set baru).
+      this.formValid = false;
+      void this.advanceSetOrFinish();
+    }
+  }
+
   private drawOverlay(result: WorkerResult): void {
     if (!this.ctx || !this.canvas || !this.drawingUtils || !result.landmarks) return;
 
@@ -436,8 +528,8 @@ export class WorkoutScreen {
     });
 
     // Angka sudut utama di dekat titik B (tengah sudut).
-    if (this.exercise && result.lastAngleDeg !== null) {
-      const cfg = resolvePoseConfig(this.exercise.poseType as PoseType);
+    if (this.exerciseId && result.lastAngleDeg !== null) {
+      const cfg = resolveExerciseConfig(this.exerciseId, this.view);
       const b = result.landmarks[cfg.primaryAngle.b];
       if (b) {
         const x = b.x * W;
@@ -465,9 +557,11 @@ export class WorkoutScreen {
     if (!this.exercise) return;
     const progress = this.root.querySelector<HTMLElement>('#ws-progress');
     if (progress) {
-      progress.textContent =
-        `Set ${this.setIndex}/${this.exercise.targetSets} · Rep ${this.setRep}/${this.exercise.targetReps}` +
-        ` · Total ${this.totalRep}`;
+      progress.textContent = this.isDuration
+        ? `Set ${this.setIndex}/${this.exercise.targetSets} · Tahan ${this.setRep}/${this.exercise.targetReps} detik` +
+          ` · Total ${this.totalRep} detik`
+        : `Set ${this.setIndex}/${this.exercise.targetSets} · Rep ${this.setRep}/${this.exercise.targetReps}` +
+          ` · Total ${this.totalRep}`;
     }
     const timer = this.root.querySelector<HTMLElement>('#ws-timer');
     if (timer) timer.textContent = formatDuration(this.elapsedSeconds);
@@ -477,18 +571,29 @@ export class WorkoutScreen {
     }
     const badge = this.root.querySelector<HTMLElement>('#ws-state');
     if (badge) {
-      badge.textContent = STATE_LABEL[this.lastState];
-      badge.classList.toggle('state-badge--up', this.lastState === RepState.UP);
-      badge.classList.toggle('state-badge--down', this.lastState === RepState.DOWN);
+      if (this.isDuration) {
+        badge.textContent = this.formValid ? 'FORM BAIK' : 'FORM RUSAK';
+        badge.classList.toggle('state-badge--up', this.formValid);
+        badge.classList.toggle('state-badge--down', !this.formValid);
+      } else {
+        badge.textContent = STATE_LABEL[this.lastState];
+        badge.classList.toggle('state-badge--up', this.lastState === RepState.UP);
+        badge.classList.toggle('state-badge--down', this.lastState === RepState.DOWN);
+      }
     }
     const pauseBtn = this.root.querySelector<HTMLButtonElement>('#ws-pause');
     if (pauseBtn) pauseBtn.textContent = this.paused ? 'Lanjut' : 'Jeda';
     const audioBadge = this.root.querySelector<HTMLElement>('#ws-audio');
     if (audioBadge) {
       const st = getAudioState();
-      audioBadge.textContent = st === 'running' ? '🔊' : st === 'suspended' ? '🔇' : '—';
-      audioBadge.title =
-        st === 'running' ? 'Audio aktif' : 'Audio terkunci — ketuk Tes Bunyi';
+      if (isMuted() || getVolume() <= 0) {
+        audioBadge.textContent = '🔇';
+        audioBadge.title = isMuted() ? 'Audio mute — atur di Pengaturan' : 'Volume 0% — atur di Pengaturan';
+      } else {
+        audioBadge.textContent = st === 'running' ? '🔊' : st === 'suspended' ? '🔇' : '—';
+        audioBadge.title =
+          st === 'running' ? 'Audio aktif' : 'Audio terkunci — ketuk Tes Bunyi';
+      }
     }
   }
 
@@ -509,6 +614,8 @@ export class WorkoutScreen {
   private nextSet(): void {
     if (!this.exercise) return;
     this.helper?.resetSet();
+    this.holdClock?.reset();
+    this.formValid = false;
     this.setRep = 0;
     this.setIndex = Math.min(this.setIndex + 1, this.exercise.targetSets);
     this.updateHud();
@@ -531,20 +638,22 @@ export class WorkoutScreen {
     this.running = false;
     playWorkoutDoneSound();
 
+    let recordNew = false;
     try {
       const repo = new WorkoutRepository();
-      await repo.logSession({
+      const previousSessions = await repo.getAll().catch(() => null);
+      const saved = await repo.logSession({
         exerciseId: this.exercise.id,
         completedReps: this.totalRep,
         completedSets: Math.min(this.setIndex, this.exercise.targetSets),
         durationSeconds: this.elapsedSeconds,
         isCompleted: true,
       });
+      recordNew = previousSessions !== null && isNewRepRecord(saved, previousSessions);
     } catch (err) {
       console.warn('[workout] gagal menyimpan sesi:', err);
     }
 
-    // Simpan ringkasan untuk layar Summary, lalu keluar.
     try {
       sessionStorage.setItem(
         'fitdiscipline:last-summary',
@@ -555,6 +664,8 @@ export class WorkoutScreen {
           sets: Math.min(this.setIndex, this.exercise.targetSets),
           durationSeconds: this.elapsedSeconds,
           finishedAt: Date.now(),
+          recordNew,
+          formScore: this.formScore.score,
         }),
       );
     } catch {
