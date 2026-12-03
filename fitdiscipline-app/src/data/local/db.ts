@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type { DeviceIdentity, Exercise, Schedule, WorkoutSession } from '../../domain/model';
-import { PoseType } from '../../domain/model/pose-type';
-import { resolvePoseConfig } from '../../domain/model/pose-config';
+import type { PoseType } from '../../domain/model/pose-type';
+import { allExercises, getExercise } from '../../domain/model/exercise-registry';
 
 /**
  * Dexie (IndexedDB) - pengganti Room (BLUEPRINT-PWA.md §4).
@@ -44,26 +44,41 @@ export function newUuid(): string {
 }
 
 /**
- * Isi latihan bawaan sesuai scope dikunci: Push-Up 3x10 dan Sit-Up 3x15 (§6.5).
- * Id dibuat sekali lalu disimpan, agar jadwal/sesi rujukan id yang sama.
+ * Sinkronkan tabel exercises dengan Exercise Registry:
+ * - tambahkan olahraga baru tanpa menimpa target yang sudah diubah user;
+ * - perbarui nama/poseType bila registry berubah;
+ * - kembalikan urutan sesuai registry agar UI deterministik.
  */
 export async function seedExercises(): Promise<Exercise[]> {
   const existing = await db.exercises.toArray();
-  if (existing.length > 0) return existing;
+  const byId = new Map(existing.map((e) => [e.id, e]));
+  const missing: Exercise[] = [];
+  const updated: Exercise[] = [];
 
-  const seed: Exercise[] = [PoseType.PUSH_UP, PoseType.SIT_UP].map((poseType) => {
-    const cfg = resolvePoseConfig(poseType);
-    return {
-      id: poseType, // id stabil & mudah dibaca
-      name: cfg.displayName,
-      targetReps: cfg.defaultTargetReps,
-      targetSets: cfg.defaultTargetSets,
-      poseType,
-    };
-  });
+  for (const def of allExercises()) {
+    const current = byId.get(def.id);
+    if (!current) {
+      missing.push({
+        id: def.id,
+        name: def.name,
+        targetReps: def.defaultTargetValue,
+        targetSets: def.defaultTargetSets,
+        poseType: def.id as PoseType,
+      });
+    } else if (current.name !== def.name || current.poseType !== def.id) {
+      updated.push({ ...current, name: def.name, poseType: def.id as PoseType });
+    }
+  }
 
-  await db.exercises.bulkPut(seed);
-  return seed;
+  if (missing.length > 0) await db.exercises.bulkPut(missing);
+  if (updated.length > 0) await db.exercises.bulkPut(updated);
+
+  const merged = new Map([...existing, ...missing, ...updated].map((e) => [e.id, e]));
+  const known = allExercises()
+    .map((def) => merged.get(def.id))
+    .filter((e): e is Exercise => e !== undefined);
+  const extras = [...merged.values()].filter((e) => !getExercise(e.id));
+  return [...known, ...extras];
 }
 
 /** Ambil (atau buat) identitas perangkat untuk backup-tanpa-login. */

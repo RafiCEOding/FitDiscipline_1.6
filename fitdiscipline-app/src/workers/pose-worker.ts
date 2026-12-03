@@ -8,8 +8,8 @@
  *   IN  { type: 'INIT', wasmPath: string, modelPath: string }
  *   OUT { type: 'READY' } | { type: 'ERROR', message: string }
  *
- *   IN  { type: 'SET_EXERCISE', poseType: 'PUSH_UP' | 'SIT_UP' }
- *   OUT { type: 'EXERCISE_SET', poseType: string }
+ *   IN  { type: 'SET_EXERCISE', exerciseId: string, view?: 'SIDE' | 'FRONT' }
+ *   OUT { type: 'EXERCISE_SET', exerciseId: string, displayName: string }
  *
  *   IN  { type: 'DETECT', frame: ImageBitmap, timestampMs: number }
  *   OUT { type: 'RESULT', result: WorkerResult }
@@ -28,8 +28,14 @@
 
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import { RepCounterEngine, type RepResult } from '../ai/rep-counter-engine';
-import { resolvePoseConfig, type NormalizedLandmark } from '../domain/model/pose-config';
-import { PoseType, isPoseType } from '../domain/model/pose-type';
+import { HoldEngine } from '../ai/hold-engine';
+import {
+  getExercise,
+  isExerciseId,
+  resolveExerciseConfig,
+  type ExerciseId,
+} from '../domain/model/exercise-registry';
+import { isPoseView, type NormalizedLandmark } from '../domain/model/pose-config';
 
 /* ------------------------- protokol pesan ------------------------- */
 
@@ -41,7 +47,9 @@ export interface InitMessage {
 
 export interface SetExerciseMessage {
   type: 'SET_EXERCISE';
-  poseType: string;
+  exerciseId: string;
+  /** 'SIDE' (default) atau 'FRONT' (bila olahraga punya varian depan). */
+  view?: string;
 }
 
 export interface DetectMessage {
@@ -75,7 +83,7 @@ export type OutMessage =
   | { type: 'READY' }
   | { type: 'ERROR'; message: string }
   | { type: 'PROGRESS'; message: string }
-  | { type: 'EXERCISE_SET'; poseType: string; displayName: string }
+  | { type: 'EXERCISE_SET'; exerciseId: string; displayName: string }
   | { type: 'RESULT'; result: WorkerResult }
   | { type: 'BUSY' }
   | { type: 'RESET_DONE' };
@@ -83,7 +91,7 @@ export type OutMessage =
 /* ------------------------------ worker ------------------------------ */
 
 let landmarker: PoseLandmarker | null = null;
-let engine: RepCounterEngine | null = null;
+let engine: RepCounterEngine | HoldEngine | null = null;
 let busy = false;
 
 const scope = self as unknown as {
@@ -225,16 +233,23 @@ async function handleInit(msg: InitMessage): Promise<void> {
   }
 }
 
-function handleSetExercise(poseTypeRaw: string): void {
-  if (!isPoseType(poseTypeRaw)) {
-    fail(`poseType tidak dikenal: ${poseTypeRaw} (harus PUSH_UP / SIT_UP)`);
+function handleSetExercise(exerciseIdRaw: string, viewRaw?: string): void {
+  if (!isExerciseId(exerciseIdRaw)) {
+    fail(`exerciseId tidak dikenal: ${exerciseIdRaw}`);
     return;
   }
-  const poseType: PoseType = poseTypeRaw;
-  const config = resolvePoseConfig(poseType);
-  engine = new RepCounterEngine(config);
+  const exerciseId: ExerciseId = exerciseIdRaw;
+  // View tidak dikenal -> aman fallback ke SIDE (registry juga fallback).
+  const view = isPoseView(viewRaw) ? viewRaw : 'SIDE';
+  const config = resolveExerciseConfig(exerciseId, view);
+  const def = getExercise(exerciseId);
+  engine = def?.countType === 'duration' ? new HoldEngine(config) : new RepCounterEngine(config);
   // JANGAN reset landmarker (mahal); cukup ganti engine penghitung.
-  post({ type: 'EXERCISE_SET', poseType, displayName: config.displayName });
+  post({
+    type: 'EXERCISE_SET',
+    exerciseId,
+    displayName: def?.name ?? exerciseId,
+  });
 }
 
 function toSerializable(input: readonly { x: number; y: number; z?: number; visibility?: number }[]): SerializableLandmark[] {
@@ -299,7 +314,7 @@ self.addEventListener('message', (event: MessageEvent<InMessage>) => {
       void handleInit(msg);
       break;
     case 'SET_EXERCISE':
-      handleSetExercise(msg.poseType);
+      handleSetExercise(msg.exerciseId, msg.view);
       break;
     case 'DETECT':
       handleDetect(msg.frame, msg.timestampMs);

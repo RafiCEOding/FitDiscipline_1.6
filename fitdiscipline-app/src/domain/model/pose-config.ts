@@ -1,5 +1,3 @@
-import { PoseType, ALL_POSE_TYPES } from './pose-type';
-
 /** Index landmark Pose Landmarker (33 titik, MediaPipe BlazePose). */
 export const Landmark = {
   NOSE: 0,
@@ -32,6 +30,20 @@ export const LandmarkPair = {
 export type TrackingSide = 'LEFT' | 'RIGHT' | 'AUTO';
 
 /**
+ * Posisi kamera relatif terhadap tubuh.
+ *   - SIDE  : HP di samping badan (tampilan samping), default lama.
+ *   - FRONT : HP berdiri di depan badan menghadap pengguna (tampilan depan).
+ * Varian FRONT hanya tersedia bila registry olahraga menyediakannya.
+ */
+export type PoseView = 'SIDE' | 'FRONT';
+
+export const ALL_POSE_VIEWS: readonly PoseView[] = ['SIDE', 'FRONT'];
+
+export function isPoseView(value: unknown): value is PoseView {
+  return value === 'SIDE' || value === 'FRONT';
+}
+
+/**
  * Satu set landmark untuk satu sisi tubuh, dalam koordinat ternormalisasi.
  * `visibility` dipakai untuk filter confidence (§9).
  */
@@ -59,7 +71,9 @@ export interface FormCheckConfig {
 }
 
 /**
- * Konfigurasi pose per olahraga (§6.2).
+ * Konfigurasi deteksi pose untuk satu (olahraga + posisi kamera).
+ * Metadata olahraga (nama, ikon, target, tips, tipe hitung) ada di
+ * exercise-registry.ts; di sini hanya parameter yang dipakai mesin hitung.
  *
  * `upIsSmallAngle` adalah FLAG ARAH yang membedakan push-up dari sit-up:
  *   - push-up: lengan lurus = sudut BESAR (160) = posisi ATAS  -> false
@@ -67,8 +81,7 @@ export interface FormCheckConfig {
  * Tanpa flag ini, logika threshold menjadi ambigu (bug pseudocode native §6.6).
  */
 export interface PoseConfig {
-  readonly poseType: PoseType;
-  readonly displayName: string;
+  readonly view: PoseView;
   readonly primaryAngle: AngleDefinition;
   /** Landmark pasangan sisi kiri untuk sudut utama. */
   readonly leftAngle: AngleDefinition;
@@ -81,66 +94,4 @@ export interface PoseConfig {
   readonly upIsSmallAngle: boolean;
   readonly landmarkSide: TrackingSide;
   readonly formCheck?: FormCheckConfig;
-  readonly defaultTargetSets: number;
-  readonly defaultTargetReps: number;
-}
-
-const PUSH_UP: PoseConfig = {
-  poseType: PoseType.PUSH_UP,
-  displayName: 'Push-Up',
-  primaryAngle: { a: Landmark.LEFT_SHOULDER, b: Landmark.LEFT_ELBOW, c: Landmark.LEFT_WRIST },
-  leftAngle: { a: Landmark.LEFT_SHOULDER, b: Landmark.LEFT_ELBOW, c: Landmark.LEFT_WRIST },
-  rightAngle: { a: Landmark.RIGHT_SHOULDER, b: Landmark.RIGHT_ELBOW, c: Landmark.RIGHT_WRIST },
-  upThresholdDeg: 160,
-  downThresholdDeg: 90,
-  hysteresisDeg: 10,
-  minFramesPerState: 5,
-  upIsSmallAngle: false,
-  landmarkSide: 'AUTO',
-  formCheck: {
-    points: [...LandmarkPair.SHOULDER_HIP_ANKLE_LEFT],
-    toleranceDeg: 15,
-    idealDeg: 180,
-  },
-  defaultTargetSets: 3,
-  defaultTargetReps: 10,
-};
-
-const SIT_UP: PoseConfig = {
-  poseType: PoseType.SIT_UP,
-  displayName: 'Sit-Up',
-  primaryAngle: { a: Landmark.LEFT_SHOULDER, b: Landmark.LEFT_HIP, c: Landmark.LEFT_KNEE },
-  leftAngle: { a: Landmark.LEFT_SHOULDER, b: Landmark.LEFT_HIP, c: Landmark.LEFT_KNEE },
-  rightAngle: { a: Landmark.RIGHT_SHOULDER, b: Landmark.RIGHT_HIP, c: Landmark.RIGHT_KNEE },
-  // Kalibrasi gaya LUTUT DITEKUK (standar umum): saat rebahan dengan lutut
-  // ditekuk + kaki menapak, sudut bahu-pinggul-lutut terbaca ±100° (bukan
-  // 150-180° seperti kaki lurus). Maka zona: ATAS ≤82°, BAWAH ≥93°.
-  upThresholdDeg: 70,
-  downThresholdDeg: 105,
-  hysteresisDeg: 12,
-  minFramesPerState: 5,
-  // Sudut KECIL = posisi ATAS pada sit-up (arah terbalik dari push-up).
-  upIsSmallAngle: true,
-  landmarkSide: 'AUTO',
-  formCheck: {
-    points: [Landmark.RIGHT_ANKLE, Landmark.RIGHT_HIP, Landmark.RIGHT_SHOULDER],
-    toleranceDeg: 110,
-    idealDeg: 70,
-  },
-  defaultTargetSets: 3,
-  defaultTargetReps: 15,
-};
-
-const CONFIGS: Readonly<Record<PoseType, PoseConfig>> = {
-  [PoseType.PUSH_UP]: PUSH_UP,
-  [PoseType.SIT_UP]: SIT_UP,
-};
-
-/** PoseConfigResolver: satu-satunya sumber kebenaran threshold per olahraga (§6.1). */
-export function resolvePoseConfig(poseType: PoseType): PoseConfig {
-  return CONFIGS[poseType];
-}
-
-export function allPoseConfigs(): PoseConfig[] {
-  return ALL_POSE_TYPES.map((t) => CONFIGS[t]);
 }

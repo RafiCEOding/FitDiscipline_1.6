@@ -162,7 +162,7 @@ export class SyncClient {
 function toPushSession(s: WorkoutSession): PushBodySession {
   return {
     client_uuid: s.clientUuid,
-    // Backend membatasi pada PUSH_UP / SIT_UP (scope dikunci, api/validate.php).
+    // Backend memvalidasi format ID olahraga (tidak mengunci daftar olahraga).
     exercise_name: s.exerciseId,
     date: s.date,
     completed_reps: s.completedReps,

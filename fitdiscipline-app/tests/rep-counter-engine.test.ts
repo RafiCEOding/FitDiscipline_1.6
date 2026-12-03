@@ -1,9 +1,9 @@
 ﻿import { describe, expect, it } from 'vitest';
 import { RepCounterEngine, RepState, type RepResult } from '../src/ai/rep-counter-engine';
 import { calculateAngleDeg } from '../src/ai/angle-utils';
-import { resolvePoseConfig, type PoseConfig } from '../src/domain/model/pose-config';
-import { PoseType } from '../src/domain/model/pose-type';
-import { PUSH_UP_CONFIG, SIT_UP_CONFIG, buildLandmarksWithAngle, occlude } from './helpers/landmarks';
+import type { PoseConfig } from '../src/domain/model/pose-config';
+import { getExercise, resolveExerciseConfig } from '../src/domain/model/exercise-registry';
+import { PUSH_UP_CONFIG, PUSH_UP_FRONT_CONFIG, SIT_UP_CONFIG, SQUAT_CONFIG, buildLandmarksWithAngle, occlude } from './helpers/landmarks';
 
 /** Feed frame dengan sudut sama sebanyak n kali (simulasi 30fps). */
 function feedWith(
@@ -171,6 +171,70 @@ describe('RepCounterEngine - SIT_UP lutut ditekuk (UP=70, DOWN=105, arah: sudut 
   });
 });
 
+describe('RepCounterEngine - SQUAT (UP=160, DOWN=95, arah: sudut besar = ATAS)', () => {
+  it('satu siklus squat penuh menghasilkan tepat 1 rep', () => {
+    const engine = new RepCounterEngine(SQUAT_CONFIG);
+
+    // Berdiri tegak: lutut lurus (sudut besar = ATAS)
+    feedWith(engine, SQUAT_CONFIG, 175, 20);
+    expect(engine.currentState).toBe(RepState.UP);
+
+    // Jongkok dalam: lutut menekuk (sudut kecil = BAWAH) -> 1 REP
+    feedWith(engine, SQUAT_CONFIG, 85, 20);
+    expect(engine.currentState).toBe(RepState.DOWN);
+    expect(engine.currentRepCount).toBe(1);
+
+    // Berdiri lagi; rep berikutnya dihitung saat jongkok lagi
+    feedWith(engine, SQUAT_CONFIG, 175, 20);
+    expect(engine.currentState).toBe(RepState.UP);
+    expect(engine.currentRepCount).toBe(1);
+  });
+
+  it('tiga siklus penuh menghasilkan 3 rep', () => {
+    const engine = new RepCounterEngine(SQUAT_CONFIG);
+    for (let i = 0; i < 3; i += 1) {
+      feedWith(engine, SQUAT_CONFIG, 175, 20);
+      feedWith(engine, SQUAT_CONFIG, 85, 20);
+    }
+    expect(engine.currentRepCount).toBe(3);
+  });
+
+  it('setengah jongkok tidak dihitung: berhenti di zona netral 95-160°', () => {
+    const engine = new RepCounterEngine(SQUAT_CONFIG);
+    feedWith(engine, SQUAT_CONFIG, 175, 20);
+    feedWith(engine, SQUAT_CONFIG, 125, 20);
+    expect(engine.currentRepCount).toBe(0);
+    expect(engine.currentState).toBe(RepState.UP);
+  });
+
+  it('gerakan terlalu cepat tidak dihitung (debounce minFramesPerState)', () => {
+    const engine = new RepCounterEngine(SQUAT_CONFIG);
+    feedWith(engine, SQUAT_CONFIG, 175, 20);
+    expect(engine.currentState).toBe(RepState.UP);
+
+    // Hanya 3 frame di zona bawah (< 5 frame), lalu langsung berdiri lagi.
+    feedWith(engine, SQUAT_CONFIG, 85, 3);
+    feedWith(engine, SQUAT_CONFIG, 175, 20);
+    expect(engine.currentRepCount).toBe(0);
+    expect(engine.currentState).toBe(RepState.UP);
+  });
+
+  it('landmark lutut tidak terlihat -> sudut null, state tidak maju', () => {
+    const engine = new RepCounterEngine(SQUAT_CONFIG);
+    feedWith(engine, SQUAT_CONFIG, 175, 20);
+    expect(engine.currentState).toBe(RepState.UP);
+
+    // Oklusi lutut KIRI dan KANAN -> tidak ada sisi yang bisa diukur
+    let hidden = occlude(buildLandmarksWithAngle(SQUAT_CONFIG, 85), SQUAT_CONFIG.leftAngle.b);
+    hidden = occlude(hidden, SQUAT_CONFIG.rightAngle.b);
+    const res = engine.processLandmarks(hidden);
+
+    expect(res.lastAngleDeg).toBeNull();
+    expect(engine.currentRepCount).toBe(0);
+    expect(engine.currentState).toBe(RepState.UP);
+  });
+});
+
 describe('Anti-false-positive', () => {
   it('hysteresis: sudut di antara dua threshold tidak memicu transisi', () => {
     const engine = new RepCounterEngine(PUSH_UP_CONFIG);
@@ -255,25 +319,66 @@ describe('Lifecycle engine', () => {
   });
 });
 
+describe('RepCounterEngine - PUSH_UP posisi DEPAN', () => {
+  it('satu siklus penuh menghasilkan tepat 1 rep', () => {
+    const engine = new RepCounterEngine(PUSH_UP_FRONT_CONFIG);
+    feedWith(engine, PUSH_UP_FRONT_CONFIG, 170, 20);
+    expect(engine.currentState).toBe(RepState.UP);
+    feedWith(engine, PUSH_UP_FRONT_CONFIG, 85, 20);
+    expect(engine.currentRepCount).toBe(1);
+    expect(engine.currentState).toBe(RepState.DOWN);
+  });
+
+  it('tiga siklus penuh menghasilkan 3 rep', () => {
+    const engine = new RepCounterEngine(PUSH_UP_FRONT_CONFIG);
+    for (let i = 0; i < 3; i += 1) {
+      feedWith(engine, PUSH_UP_FRONT_CONFIG, 170, 20);
+      feedWith(engine, PUSH_UP_FRONT_CONFIG, 85, 20);
+    }
+    expect(engine.currentRepCount).toBe(3);
+  });
+
+  it('crunch parsial di zona netral tidak dihitung', () => {
+    const engine = new RepCounterEngine(PUSH_UP_FRONT_CONFIG);
+    feedWith(engine, PUSH_UP_FRONT_CONFIG, 170, 20);
+    feedWith(engine, PUSH_UP_FRONT_CONFIG, 125, 20);
+    expect(engine.currentRepCount).toBe(0);
+  });
+});
+
 describe('Konfigurasi pose (blueprint seksi 6.5)', () => {
+  it('resolver memilih varian FRONT untuk Push-Up', () => {
+    const front = resolveExerciseConfig('PUSH_UP', 'FRONT');
+    expect(front.view).toBe('FRONT');
+    expect(front.upThresholdDeg).toBe(155);
+    expect(front.downThresholdDeg).toBe(95);
+  });
+
+  it('resolver fallback ke SIDE untuk olahraga tanpa varian FRONT', () => {
+    expect(resolveExerciseConfig('SIT_UP', 'FRONT').view).toBe('SIDE');
+    expect(resolveExerciseConfig('PUSH_UP').view).toBe('SIDE');
+  });
+
   it('Push-Up: threshold dan arah sesuai tabel', () => {
-    const cfg = resolvePoseConfig(PoseType.PUSH_UP);
+    const cfg = resolveExerciseConfig('PUSH_UP');
     expect(cfg.upThresholdDeg).toBe(160);
     expect(cfg.downThresholdDeg).toBe(90);
     expect(cfg.hysteresisDeg).toBe(10);
     expect(cfg.upIsSmallAngle).toBe(false);
-    expect(cfg.defaultTargetSets).toBe(3);
-    expect(cfg.defaultTargetReps).toBe(10);
+    const def = getExercise('PUSH_UP');
+    expect(def?.defaultTargetSets).toBe(3);
+    expect(def?.defaultTargetValue).toBe(10);
   });
 
   it('Sit-Up lutut ditekuk: threshold dan arah sesuai tabel', () => {
-    const cfg = resolvePoseConfig(PoseType.SIT_UP);
+    const cfg = resolveExerciseConfig('SIT_UP');
     expect(cfg.upThresholdDeg).toBe(70);
     expect(cfg.downThresholdDeg).toBe(105);
     expect(cfg.hysteresisDeg).toBe(12);
     expect(cfg.upIsSmallAngle).toBe(true);
-    expect(cfg.defaultTargetSets).toBe(3);
-    expect(cfg.defaultTargetReps).toBe(15);
+    const def = getExercise('SIT_UP');
+    expect(def?.defaultTargetSets).toBe(3);
+    expect(def?.defaultTargetValue).toBe(15);
   });
 
   it('landmark sudut utama sesuai tabel', () => {
@@ -281,5 +386,18 @@ describe('Konfigurasi pose (blueprint seksi 6.5)', () => {
     expect(PUSH_UP_CONFIG.rightAngle).toEqual({ a: 12, b: 14, c: 16 });
     expect(SIT_UP_CONFIG.leftAngle).toEqual({ a: 11, b: 23, c: 25 });
     expect(SIT_UP_CONFIG.rightAngle).toEqual({ a: 12, b: 24, c: 26 });
+    expect(SQUAT_CONFIG.leftAngle).toEqual({ a: 23, b: 25, c: 27 });
+    expect(SQUAT_CONFIG.rightAngle).toEqual({ a: 24, b: 26, c: 28 });
+  });
+
+  it('Squat: threshold lutut dan target default 3 x 12', () => {
+    expect(SQUAT_CONFIG.upThresholdDeg).toBe(160);
+    expect(SQUAT_CONFIG.downThresholdDeg).toBe(95);
+    expect(SQUAT_CONFIG.hysteresisDeg).toBe(10);
+    expect(SQUAT_CONFIG.upIsSmallAngle).toBe(false);
+    const def = getExercise('SQUAT');
+    expect(def?.defaultTargetSets).toBe(3);
+    expect(def?.defaultTargetValue).toBe(12);
+    expect(def?.countType).toBe('rep');
   });
 });

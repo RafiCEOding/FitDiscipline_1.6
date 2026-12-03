@@ -1,6 +1,6 @@
 import type { NormalizedLandmark, PoseConfig } from '../../src/domain/model/pose-config';
-import { Landmark, resolvePoseConfig } from '../../src/domain/model/pose-config';
-import { PoseType } from '../../src/domain/model/pose-type';
+import { Landmark } from '../../src/domain/model/pose-config';
+import { resolveExerciseConfig } from '../../src/domain/model/exercise-registry';
 
 /**
  * Bangun 33 landmark sintetis dengan satu sudut target pada pasangan tertentu.
@@ -70,6 +70,9 @@ export function allLowVisibility(): NormalizedLandmark[] {
   return Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.1 }));
 }
 
-export const PUSH_UP_CONFIG = resolvePoseConfig(PoseType.PUSH_UP);
-export const SIT_UP_CONFIG = resolvePoseConfig(PoseType.SIT_UP);
+export const PUSH_UP_CONFIG = resolveExerciseConfig('PUSH_UP', 'SIDE');
+export const PUSH_UP_FRONT_CONFIG = resolveExerciseConfig('PUSH_UP', 'FRONT');
+export const SIT_UP_CONFIG = resolveExerciseConfig('SIT_UP', 'SIDE');
+export const SQUAT_CONFIG = resolveExerciseConfig('SQUAT', 'SIDE');
+export const PLANK_CONFIG = resolveExerciseConfig('PLANK', 'SIDE');
 export { Landmark };

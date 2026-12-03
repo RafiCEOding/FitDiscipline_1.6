@@ -1,5 +1,6 @@
 import type { OutMessage, WorkerResult } from '../workers/pose-worker';
-import { PoseType } from '../domain/model/pose-type';
+import type { ExerciseId } from '../domain/model/exercise-registry';
+import type { PoseView } from '../domain/model/pose-config';
 
 /**
  * PoseLandmarkerHelper — jembatan main thread <-> pose-worker.ts.
@@ -91,15 +92,15 @@ export class PoseLandmarkerHelper {
     });
   }
 
-  /** Pilih olahraga (membuat RepCounterEngine baru di worker). */
-  async setExercise(poseType: PoseType): Promise<string> {
+  /** Pilih olahraga + posisi kamera (membuat engine rep/durasi baru di worker). */
+  async setExercise(exerciseId: ExerciseId, view: PoseView = 'SIDE'): Promise<string> {
     this.assertUsable();
     return new Promise<string>((resolve, reject) => {
       this.waiters.push({
-        resolve: () => resolve(poseType),
+        resolve: () => resolve(exerciseId),
         reject,
       });
-      this.worker?.postMessage({ type: 'SET_EXERCISE', poseType });
+      this.worker?.postMessage({ type: 'SET_EXERCISE', exerciseId, view });
     });
   }
 

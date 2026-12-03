@@ -1,9 +1,10 @@
-import { PoseType } from './pose-type';
+import type { PoseType } from './pose-type';
 
 /** Latihan yang bisa dipilih di Exercise Picker (§7.2). */
 export interface Exercise {
   id: string;
   name: string;
+  /** Target per set: rep, atau detik untuk olahraga countType 'duration'. */
   targetReps: number;
   targetSets: number;
   poseType: PoseType;
@@ -15,6 +16,7 @@ export interface WorkoutSession {
   exerciseId: string;
   /** ISO date, format YYYY-MM-DD. */
   date: string;
+  /** Jumlah rep, atau detik tahan untuk olahraga countType 'duration'. */
   completedReps: number;
   completedSets: number;
   durationSeconds: number;
@@ -23,6 +25,8 @@ export interface WorkoutSession {
   clientUuid: string;
   /** true = belum terkirim ke Laragon. */
   pendingSync: boolean;
+  /** true = sesi contoh untuk demo; tidak ikut disinkronkan. */
+  isDemo?: boolean;
   /** epoch ms; dipakai filter `since` saat pull. */
   updatedAt: number;
   createdAt: number;

@@ -19,6 +19,8 @@ export interface RepResult {
   readonly state: RepState;
   /** true HANYA pada frame saat satu rep selesai dihitung (untuk memicu bunyi). */
   readonly repJustCompleted: boolean;
+  /** Khusus olahraga durasi (mis. Plank): true bila form dalam toleransi. */
+  readonly formValid?: boolean;
 }
 
 export interface RepCounterOptions {
