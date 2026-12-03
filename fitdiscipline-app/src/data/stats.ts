@@ -1,4 +1,6 @@
 import type { UserStats, WorkoutSession } from '../domain/model';
+import { exerciseCountUnit } from '../domain/model/exercise-registry';
+import { clampWeeklyTarget, DEFAULT_WEEKLY_TARGET } from '../core/preferences';
 import { toIsoDate } from './local/db';
 
 /** Ubah Date -> YYYY-MM-DD lokal (tanpa UTC shift). */
@@ -16,7 +18,10 @@ function isoOf(d: Date): string {
 export function computeUserStats(sessions: readonly WorkoutSession[], now: Date = new Date()): UserStats {
   const done = sessions.filter((s) => s.isCompleted);
   const totalWorkouts = done.length;
-  const totalReps = done.reduce((a, s) => a + s.completedReps, 0);
+  // Hanya olahraga berbasis rep; detik Plank tidak boleh tercampur sebagai rep.
+  const totalReps = done
+    .filter((s) => exerciseCountUnit(s.exerciseId) === 'rep')
+    .reduce((a, s) => a + s.completedReps, 0);
   const totalDurationSeconds = done.reduce((a, s) => a + s.durationSeconds, 0);
 
   // Kumpulan tanggal unik yang ada sesi selesai.
@@ -64,6 +69,100 @@ export function computeUserStats(sessions: readonly WorkoutSession[], now: Date 
     totalDurationSeconds,
     thisWeekCount,
   };
+}
+
+export interface WeeklyProgress {
+  target: number;
+  count: number;
+  completed: boolean;
+  remaining: number;
+  progress: number;
+  weekStart: string;
+  weekEnd: string;
+}
+
+export function computeWeeklyProgress(
+  sessions: readonly WorkoutSession[],
+  target = DEFAULT_WEEKLY_TARGET,
+  now: Date = new Date(),
+): WeeklyProgress {
+  const safeTarget = clampWeeklyTarget(target);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const weekStartDate = new Date(today);
+  weekStartDate.setDate(weekStartDate.getDate() - 6);
+  const weekStart = isoOf(weekStartDate);
+  const weekEnd = isoOf(today);
+  const count = sessions.filter(
+    (s) => s.isCompleted && s.date >= weekStart && s.date <= weekEnd,
+  ).length;
+  return {
+    target: safeTarget,
+    count,
+    completed: count >= safeTarget,
+    remaining: Math.max(0, safeTarget - count),
+    progress: Math.min(1, count / safeTarget),
+    weekStart,
+    weekEnd,
+  };
+}
+
+export type AchievementBadgeId = 'STREAK_3' | 'STREAK_7' | 'STREAK_30' | 'REP_RECORD';
+
+export interface AchievementBadge {
+  id: AchievementBadgeId;
+  label: string;
+  description: string;
+  unlocked: boolean;
+  value: number;
+}
+
+export function maxSingleSessionReps(sessions: readonly WorkoutSession[]): number {
+  return sessions.reduce((max, s) => {
+    if (!s.isCompleted || s.completedReps <= 0 || exerciseCountUnit(s.exerciseId) !== 'rep') return max;
+    return Math.max(max, s.completedReps);
+  }, 0);
+}
+
+export function isNewRepRecord(candidate: WorkoutSession, previous: readonly WorkoutSession[]): boolean {
+  if (!candidate.isCompleted || candidate.completedReps <= 0 || exerciseCountUnit(candidate.exerciseId) !== 'rep') {
+    return false;
+  }
+  return candidate.completedReps > maxSingleSessionReps(previous);
+}
+
+export function computeAchievements(sessions: readonly WorkoutSession[]): AchievementBadge[] {
+  const stats = computeUserStats(sessions);
+  const record = maxSingleSessionReps(sessions);
+  return [
+    {
+      id: 'STREAK_3',
+      label: 'Streak 3 hari',
+      description: 'Mencapai streak 3 hari.',
+      unlocked: stats.longestStreak >= 3,
+      value: stats.longestStreak,
+    },
+    {
+      id: 'STREAK_7',
+      label: 'Streak 7 hari',
+      description: 'Mencapai streak 7 hari.',
+      unlocked: stats.longestStreak >= 7,
+      value: stats.longestStreak,
+    },
+    {
+      id: 'STREAK_30',
+      label: 'Streak 30 hari',
+      description: 'Mencapai streak 30 hari.',
+      unlocked: stats.longestStreak >= 30,
+      value: stats.longestStreak,
+    },
+    {
+      id: 'REP_RECORD',
+      label: 'Rekor rep terbanyak',
+      description: 'Sesi terbaik berdasarkan jumlah rep dalam satu sesi.',
+      unlocked: record > 0,
+      value: record,
+    },
+  ];
 }
 
 /** Hitung jumlah sesi per hari untuk 7 hari terakhir (label + count). */

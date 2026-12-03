@@ -1,5 +1,7 @@
 import { WorkoutRepository } from '../../data/repository';
-import { computeUserStats, weeklyBreakdown } from '../../data/stats';
+import { computeAchievements, computeUserStats, computeWeeklyProgress, weeklyBreakdown } from '../../data/stats';
+import { allExercises, getExercise } from '../../domain/model/exercise-registry';
+import { loadPreferences } from '../../core/preferences';
 
 /**
  * StatsScreen — streak, grafik mingguan, breakdown (BLUEPRINT-PWA.md §7.6).
@@ -39,15 +41,54 @@ export class StatsScreen {
     const stats = computeUserStats(sessions);
     const week = weeklyBreakdown(sessions);
     const max = Math.max(1, ...week.map((w) => w.count));
+    const weekly = computeWeeklyProgress(sessions, loadPreferences().weeklyTarget);
+    const badges = computeAchievements(sessions);
 
-    const pushReps = sessions
-      .filter((s) => s.isCompleted && s.exerciseId === 'PUSH_UP')
+    const completed = sessions.filter((s) => s.isCompleted);
+    const weeklyCard = `
+      <section class="card">
+        <h2 class="card__title">🎯 Target Mingguan</h2>
+        <p class="card__subtitle">${weekly.count}/${weekly.target} sesi · 7 hari terakhir · ${weekly.completed ? 'tercapai' : `kurang ${weekly.remaining}`}</p>
+        <div class="week-track weekly-target-track"><div class="week-fill" style="height:100%;min-width:0;width:${Math.round(weekly.progress * 100)}%;" title="${weekly.count} dari ${weekly.target} sesi"></div></div>
+      </section>`;
+    const badgeCard = `
+      <section class="card">
+        <h2 class="card__title">Lencana Pencapaian</h2>
+        <div class="badge-grid">
+          ${badges.map((b) => `
+            <div class="badge${b.unlocked ? ' badge--unlocked' : ''}" title="${escapeHtml(b.description)}">
+              <strong>${b.unlocked ? '✓ ' : ''}${escapeHtml(b.label)}</strong>
+              <span>${b.id === 'REP_RECORD' ? `${b.value} rep` : `${b.value} hari`}</span>
+            </div>`).join('')}
+        </div>
+      </section>`;
+    if (completed.length === 0) {
+      this.root.innerHTML = `
+        ${weeklyCard}
+        ${badgeCard}
+        <section class="card empty-state">
+          <h2 class="card__title">Statistik masih kosong</h2>
+          <p class="card__subtitle">Selesaikan satu latihan untuk melihat streak, grafik 7 hari, dan total latihanmu.</p>
+          <button type="button" class="btn btn--primary" data-action="start" data-exercise="PUSH_UP">Mulai latihan</button>
+        </section>`;
+      return;
+    }
+    const demoCount = completed.filter((s) => s.isDemo).length;
+    const totalReps = completed
+      .filter((s) => getExercise(s.exerciseId)?.countType !== 'duration')
       .reduce((a, s) => a + s.completedReps, 0);
-    const sitReps = sessions
-      .filter((s) => s.isCompleted && s.exerciseId === 'SIT_UP')
+    const totalHoldSeconds = completed
+      .filter((s) => getExercise(s.exerciseId)?.countType === 'duration')
       .reduce((a, s) => a + s.completedReps, 0);
-    const pushCount = sessions.filter((s) => s.isCompleted && s.exerciseId === 'PUSH_UP').length;
-    const sitCount = sessions.filter((s) => s.isCompleted && s.exerciseId === 'SIT_UP').length;
+
+    const perExercise = allExercises().map((def) => {
+      const done = sessions.filter((s) => s.isCompleted && s.exerciseId === def.id);
+      return {
+        def,
+        count: done.length,
+        total: done.reduce((a, s) => a + s.completedReps, 0),
+      };
+    });
 
     const bars = week
       .map(
@@ -63,6 +104,8 @@ export class StatsScreen {
       .join('');
 
     this.root.innerHTML = `
+      ${weeklyCard}
+      ${badgeCard}
       <section class="card hero">
         <h2 class="card__title">🔥 Streak Kedisiplinan</h2>
         <p class="card__subtitle"><span class="hero__number">${stats.currentStreak} hari</span></p>
@@ -74,13 +117,17 @@ export class StatsScreen {
       </section>
       <section class="card">
         <h2 class="card__title">Total</h2>
-        <p class="card__subtitle">${stats.totalWorkouts} sesi · ${stats.totalReps} rep ·
+        <p class="card__subtitle">${stats.totalWorkouts} sesi${demoCount > 0 ? ` (${demoCount} contoh)` : ''} · ${totalReps} rep${totalHoldSeconds > 0 ? ` · ${totalHoldSeconds} detik tahan` : ''} ·
           ${Math.floor(stats.totalDurationSeconds / 60)} mnt ${stats.totalDurationSeconds % 60} dtk</p>
       </section>
       <section class="card">
         <h2 class="card__title">Per Olahraga</h2>
-        <p class="card__subtitle">Push-Up: ${pushCount} sesi · ${pushReps} rep</p>
-        <p class="card__subtitle">Sit-Up: ${sitCount} sesi · ${sitReps} rep</p>
+        ${perExercise
+          .map(
+            ({ def, count, total }) =>
+              `<p class="card__subtitle">${def.icon} ${escapeHtml(def.name)}: ${count} sesi · ${total} ${def.countType === 'duration' ? 'detik' : 'rep'}</p>`,
+          )
+          .join('')}
       </section>`;
   }
 
