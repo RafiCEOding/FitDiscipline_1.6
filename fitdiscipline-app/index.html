@@ -4,7 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0D9488" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="description" content="FitDiscipline - kedisiplinan olahraga dengan AI pose detection on-device" />
+
+    <script>
+      (function () {
+        try {
+          var preference = localStorage.getItem('fitdiscipline:theme') || 'system';
+          var prefersDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var dark = preference === 'dark' || (preference !== 'light' && prefersDark);
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        } catch (error) {}
+      })();
+    </script>
 
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icons/icon-192.png" />
@@ -17,6 +31,12 @@
     <div id="app" class="app-shell">
       <header class="app-header">
         <h1 class="app-title">FitDiscipline</h1>
+        <div class="header-actions">
+          <button type="button" class="install-btn" id="install-btn" hidden aria-label="Install aplikasi" title="Install aplikasi">Install aplikasi</button>
+          <button type="button" class="icon-btn" id="settings-btn" data-route="settings" aria-label="Pengaturan" title="Pengaturan">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.16.38.5.66.91.77H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.23z"/></svg>
+        </button>
+        </div>
       </header>
       <main id="screen-root" class="screen-root"></main>
       <nav id="bottom-nav" class="bottom-nav" aria-label="Navigasi utama">
