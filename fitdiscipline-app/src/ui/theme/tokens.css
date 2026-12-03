@@ -67,6 +67,7 @@
   /* Layout */
   --nav-height: 66px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --app-max-width: 520px;
 }
 
 html[data-theme='dark'] {
@@ -116,6 +117,7 @@ body {
   color: var(--color-text);
   background: var(--color-bg);
   -webkit-font-smoothing: antialiased;
+  min-width: 320px;
 }
 
 .app-shell {
@@ -123,7 +125,7 @@ body {
   flex-direction: column;
   min-height: 100dvh;
   width: 100%;
-  max-width: 520px;
+  max-width: var(--app-max-width);
   margin-inline: auto;
 }
 
@@ -131,12 +133,14 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-4) var(--space-3);
   background: var(--grad-hero);
   color: var(--color-text-inverse);
   position: relative;
   overflow: hidden;
+  min-width: 0;
 }
 
 .header-actions {
@@ -145,10 +149,12 @@ body {
   gap: var(--space-2);
   flex-wrap: wrap;
   justify-content: flex-end;
+  min-width: 0;
 }
 
 .install-btn {
   min-height: 36px;
+  max-width: 100%;
   padding: 0 var(--space-3);
   border: 1px solid rgba(255, 255, 255, 0.32);
   border-radius: 999px;
@@ -211,10 +217,12 @@ body {
 
 .app-title {
   margin: 0;
+  min-width: 0;
   font-size: var(--text-lg);
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 .app-title::before {
@@ -231,8 +239,10 @@ body {
 
 .screen-root {
   flex: 1;
+  width: 100%;
   padding: var(--space-4);
   padding-bottom: calc(var(--nav-height) + var(--safe-bottom) + var(--space-4));
+  min-width: 0;
 }
 
 /* Animasi masuk tiap layar */
@@ -261,6 +271,8 @@ body {
   box-shadow: var(--shadow-card);
   padding: var(--space-4);
   margin-bottom: var(--space-3);
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .card__title {
@@ -595,6 +607,7 @@ select {
   color: var(--color-text);
   background: var(--color-surface-alt);
   min-height: 44px;
+  max-width: 100%;
   border-radius: var(--radius-sm);
   border: 1.5px solid var(--color-border);
   padding: 0 var(--space-2);
@@ -614,10 +627,10 @@ select:focus {
   left: 0;
   right: 0;
   bottom: 0;
-  max-width: 520px;
+  max-width: var(--app-max-width);
   margin-inline: auto;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   height: calc(var(--nav-height) + var(--safe-bottom));
   padding: 6px var(--space-2) var(--safe-bottom);
   background: var(--color-nav-bg);
@@ -632,6 +645,7 @@ select:focus {
   align-items: center;
   justify-content: center;
   gap: 2px;
+  min-width: 0;
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -853,6 +867,79 @@ select:focus {
   }
   50% {
     box-shadow: 0 0 0 5px rgba(249, 115, 22, 0.18), var(--shadow-card);
+  }
+}
+
+@media (max-width: 400px) {
+  :root {
+    --text-display: 52px;
+  }
+
+  .app-header {
+    padding-inline: var(--space-3);
+  }
+
+  .app-title {
+    font-size: 16px;
+  }
+
+  .app-title::before {
+    display: none;
+  }
+
+  .install-btn {
+    padding-inline: var(--space-2);
+  }
+
+  .screen-root {
+    padding-inline: var(--space-3);
+  }
+
+  .card {
+    padding: var(--space-3);
+  }
+}
+
+@media (min-width: 768px) {
+  :root {
+    --app-max-width: 960px;
+    --nav-height: 72px;
+  }
+
+  .app-header {
+    padding: var(--space-5) var(--space-5) var(--space-4);
+  }
+
+  .screen-root {
+    padding: var(--space-5);
+    padding-bottom: calc(var(--nav-height) + var(--safe-bottom) + var(--space-5));
+  }
+
+  .card {
+    padding: var(--space-5);
+    margin-bottom: var(--space-4);
+  }
+
+  .bottom-nav {
+    padding: var(--space-2) var(--space-4) calc(var(--space-2) + var(--safe-bottom));
+  }
+
+  .week-chart {
+    gap: 10px;
+  }
+
+  .badge-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  :root {
+    --app-max-width: 1180px;
+  }
+
+  .badge-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
