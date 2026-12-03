@@ -49,6 +49,7 @@ class MockAudioContext {
   currentTime = 100;
   destination = {};
   oscillators: MockOscillator[] = [];
+  gains: MockGainNode[] = [];
   resumeCalls = 0;
   /** Bila true, resume() macet suspended (simulasi autoplay diblokir). */
   static blockResume = false;
@@ -69,7 +70,9 @@ class MockAudioContext {
   }
 
   createGain(): MockGainNode {
-    return new MockGainNode();
+    const gain = new MockGainNode();
+    this.gains.push(gain);
+    return gain;
   }
 }
 
@@ -135,6 +138,45 @@ describe('audio-feedback (mock AudioContext)', () => {
     expect(osc.connectedTo).toHaveLength(1);
   });
 
+  it('volume master diskalakan ke gain nada', async () => {
+    const mod = await freshModule();
+    mod.setVolume(0.5);
+    await mod.resumeAudio();
+    mod.playRepSound();
+
+    const ctx = MockAudioContext.instances[0]!;
+    const peak = Math.max(...ctx.gains[0]!.gain.calls.map((call) => call.value));
+    expect(peak).toBeCloseTo(0.125, 5);
+  });
+
+  it('volume di-clamp 0..1 dan volume 0 tidak membuat oscillator', async () => {
+    const mod = await freshModule();
+    mod.setVolume(2);
+    expect(mod.getVolume()).toBe(1);
+    mod.setVolume(-1);
+    expect(mod.getVolume()).toBe(0);
+    await mod.resumeAudio();
+    mod.playRepSound();
+    expect(MockAudioContext.instances[0]!.oscillators).toHaveLength(0);
+  });
+
+  it('mute tidak mengubah status audio context', async () => {
+    const mod = await freshModule();
+    await mod.resumeAudio();
+    mod.setMuted(true);
+    expect(mod.getAudioState()).toBe('running');
+  });
+
+  it('nada peringatan form: osc 220Hz', async () => {
+    const mod = await freshModule();
+    await mod.resumeAudio();
+    mod.playFormWarningSound();
+
+    const ctx = MockAudioContext.instances[0]!;
+    expect(ctx.oscillators).toHaveLength(1);
+    expect(ctx.oscillators[0]!.frequency.value).toBe(220);
+  });
+
   it('tanpa AudioContext: unavailable, semua panggilan aman', async () => {
     vi.resetModules();
     (globalThis as unknown as { window: unknown }).window = {};
@@ -144,5 +186,6 @@ describe('audio-feedback (mock AudioContext)', () => {
     expect(() => mod.playRepSound()).not.toThrow();
     expect(() => mod.playSetCompleteSound()).not.toThrow();
     expect(() => mod.playWorkoutDoneSound()).not.toThrow();
+    expect(() => mod.playFormWarningSound()).not.toThrow();
   });
 });

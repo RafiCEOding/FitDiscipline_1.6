@@ -21,10 +21,13 @@ const REP_TONE: ToneSpec = { freqHz: 880, durationMs: 80, gain: 0.25 };
 const SET_TONE: ToneSpec = { freqHz: 1320, durationMs: 200, gain: 0.2 };
 /** Nada saat sesi selesai. */
 const DONE_TONE: ToneSpec = { freqHz: 1760, durationMs: 320, gain: 0.22 };
+/** Nada peringatan saat form rusak pada olahraga durasi (rendah, jelas). */
+const FORM_WARNING_TONE: ToneSpec = { freqHz: 220, durationMs: 220, gain: 0.25 };
 
 let ctx: AudioContext | null = null;
 let unlocked = false;
 let muted = false;
+let volume = 1;
 
 /** Chromium prefixed masih ada di sebagian browser lawas. */
 function createContext(): AudioContext | null {
@@ -40,7 +43,6 @@ function createContext(): AudioContext | null {
 export type AudioState = 'running' | 'suspended' | 'unavailable';
 
 export function getAudioState(): AudioState {
-  if (muted) return 'suspended';
   const context = ctx ?? createContext();
   if (!context) return 'unavailable';
   return context.state === 'running' ? 'running' : 'suspended';
@@ -78,7 +80,7 @@ export async function resumeAudio(): Promise<boolean> {
 }
 
 export function isAudioReady(): boolean {
-  return unlocked && !muted;
+  return unlocked && !muted && volume > 0;
 }
 
 export function setMuted(value: boolean): void {
@@ -89,9 +91,17 @@ export function isMuted(): boolean {
   return muted;
 }
 
+export function setVolume(value: number): void {
+  volume = Math.min(1, Math.max(0, value));
+}
+
+export function getVolume(): number {
+  return volume;
+}
+
 /** Bunyi satu nada pendek. Tidak melempar error bila audio belum di-unlock. */
 function playTone(spec: ToneSpec): void {
-  if (muted) return;
+  if (muted || volume <= 0) return;
   const context = createContext();
   if (!context) return;
   // Context masih suspended (belum ada interaksi user) -> sengaja diam,
@@ -107,9 +117,10 @@ function playTone(spec: ToneSpec): void {
 
     const now = context.currentTime;
     const end = now + spec.durationMs / 1000;
+    const targetGain = Math.max(0.0001, spec.gain * volume);
     // Fade in/out singkat supaya tidak terdengar seperti "click"/"pop"
     gainNode.gain.setValueAtTime(0.0001, now);
-    gainNode.gain.exponentialRampToValueAtTime(spec.gain, now + 0.008);
+    gainNode.gain.exponentialRampToValueAtTime(targetGain, now + 0.008);
     gainNode.gain.exponentialRampToValueAtTime(0.0001, end);
 
     osc.connect(gainNode);
@@ -134,4 +145,9 @@ export function playSetCompleteSound(): void {
 /** Dipanggil saat workout selesai. */
 export function playWorkoutDoneSound(): void {
   playTone(DONE_TONE);
+}
+
+/** Dipanggil saat form rusak pada olahraga berbasis durasi (timer berhenti). */
+export function playFormWarningSound(): void {
+  playTone(FORM_WARNING_TONE);
 }
