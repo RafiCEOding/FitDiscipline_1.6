@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS devices (
 CREATE TABLE IF NOT EXISTS workout_sessions_backup (
   client_uuid       CHAR(36)     NOT NULL PRIMARY KEY,
   device_id         CHAR(36)     NOT NULL,
-  exercise_name     VARCHAR(50)  NOT NULL COMMENT 'PUSH_UP / SIT_UP (scope dikunci)',
+  exercise_name     VARCHAR(50)  NOT NULL COMMENT 'ID olahraga dari Exercise Registry klien (mis. PUSH_UP, SIT_UP, SQUAT, PLANK)',
   date              DATE         NOT NULL,
   completed_reps    INT          NOT NULL DEFAULT 0,
   completed_sets    INT          NOT NULL DEFAULT 0,

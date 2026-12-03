@@ -3,7 +3,6 @@
 
 declare(strict_types=1);
 
-const FIT_ALLOWED_EXERCISES = ['PUSH_UP', 'SIT_UP'];
 const FIT_MAX_BATCH = 200;
 
 function fit_uuid_ok(mixed $v): bool
@@ -28,14 +27,20 @@ function fit_int_ok(mixed $v, int $min = 0, int $max = 1000000): bool
     return is_int($v) && $v >= $min && $v <= $max;
 }
 
+/** ID olahraga dari Exercise Registry klien: huruf besar, angka, garis bawah. */
+function fit_exercise_id_ok(mixed $v): bool
+{
+    return is_string($v) && (bool) preg_match('/^[A-Z][A-Z0-9_]{1,39}$/', $v);
+}
+
 /** @return array{ok:bool,message?:string,index?:int} */
 function fit_session_ok(array $s): array
 {
     if (!fit_uuid_ok($s['client_uuid'] ?? null)) {
         return ['ok' => false, 'message' => 'client_uuid harus UUID'];
     }
-    if (!in_array($s['exercise_name'] ?? null, FIT_ALLOWED_EXERCISES, true)) {
-        return ['ok' => false, 'message' => 'exercise_name harus PUSH_UP / SIT_UP'];
+    if (!fit_exercise_id_ok($s['exercise_name'] ?? null)) {
+        return ['ok' => false, 'message' => 'exercise_name harus ID olahraga (A-Z, 0-9, _)'];
     }
     if (!fit_date_ok($s['date'] ?? null)) {
         return ['ok' => false, 'message' => 'date harus YYYY-MM-DD'];
