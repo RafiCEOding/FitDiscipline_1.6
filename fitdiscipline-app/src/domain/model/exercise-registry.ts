@@ -85,7 +85,7 @@ const PUSH_UP_FRONT: PoseConfig = {
   leftAngle: { a: Landmark.LEFT_SHOULDER, b: Landmark.LEFT_ELBOW, c: Landmark.LEFT_WRIST },
   rightAngle: { a: Landmark.RIGHT_SHOULDER, b: Landmark.RIGHT_ELBOW, c: Landmark.RIGHT_WRIST },
   upThresholdDeg: 155,
-  downThresholdDeg: 95,
+  downThresholdDeg: 130,
   // Hysteresis lebih lebar: sudut dari depan lebih berisik (z MediaPipe).
   hysteresisDeg: 12,
   minFramesPerState: 5,

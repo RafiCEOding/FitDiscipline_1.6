@@ -341,7 +341,7 @@ describe('RepCounterEngine - PUSH_UP posisi DEPAN', () => {
   it('crunch parsial di zona netral tidak dihitung', () => {
     const engine = new RepCounterEngine(PUSH_UP_FRONT_CONFIG);
     feedWith(engine, PUSH_UP_FRONT_CONFIG, 170, 20);
-    feedWith(engine, PUSH_UP_FRONT_CONFIG, 125, 20);
+    feedWith(engine, PUSH_UP_FRONT_CONFIG, 145, 20);
     expect(engine.currentRepCount).toBe(0);
   });
 });
@@ -351,7 +351,7 @@ describe('Konfigurasi pose (blueprint seksi 6.5)', () => {
     const front = resolveExerciseConfig('PUSH_UP', 'FRONT');
     expect(front.view).toBe('FRONT');
     expect(front.upThresholdDeg).toBe(155);
-    expect(front.downThresholdDeg).toBe(95);
+    expect(front.downThresholdDeg).toBe(130);
   });
 
   it('resolver fallback ke SIDE untuk olahraga tanpa varian FRONT', () => {
